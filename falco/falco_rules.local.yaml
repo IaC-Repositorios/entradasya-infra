@@ -1,0 +1,37 @@
+- rule: EntradasYa Shell Spawned in Container
+  desc: Detecta ejecución de shells interactivas o comandos de shell dentro de contenedores de EntradasYa
+  condition: >
+    spawned_process and container and
+    container.name startswith "entradasya-" and
+    proc.name in (sh, bash, ash, dash, zsh)
+  output: >
+    ALERTA ENTRADASYA [SHELL]: Shell ejecutada dentro de contenedor
+    (container=%container.name image=%container.image.repository
+    proc=%proc.name cmdline=%proc.cmdline user=%user.name)
+  priority: WARNING
+  tags: [entradasya, container, shell, mitre_execution]
+
+- rule: EntradasYa Sensitive File Read in Container
+  desc: Detecta lectura de archivos sensibles del sistema dentro de contenedores de EntradasYa
+  condition: >
+    open_read and container and
+    container.name startswith "entradasya-" and
+    not proc.name startswith "runc" and
+    fd.name in (/etc/shadow, /etc/gshadow, /etc/passwd, /etc/sudoers, /root/.ssh/id_rsa)
+  output: >
+    ALERTA ENTRADASYA [SENSITIVE_READ]: Lectura de archivo sensible en contenedor
+    (container=%container.name file=%fd.name proc=%proc.name user=%user.name)
+  priority: CRITICAL
+  tags: [entradasya, container, credential_access]
+
+- rule: EntradasYa Unexpected System Dir Write
+  desc: Detecta escritura inesperada en directorios del sistema dentro de contenedores de EntradasYa
+  condition: >
+    open_write and container and
+    container.name startswith "entradasya-" and
+    (fd.name startswith /etc/ or fd.name startswith /usr/ or fd.name startswith /bin/ or fd.name startswith /sbin/)
+  output: >
+    ALERTA ENTRADASYA [SYS_WRITE]: Escritura en directorio del sistema dentro de contenedor
+    (container=%container.name file=%fd.name proc=%proc.name user=%user.name)
+  priority: ERROR
+  tags: [entradasya, container, persistence]

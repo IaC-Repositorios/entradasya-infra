@@ -1,0 +1,195 @@
+networks:
+  intranet:
+    driver: bridge
+
+services:
+  auth:
+    image: ${DOCKERHUB_USERNAME:-entradasya}/entradasya-auth:develop
+    build:
+      context: ../entradasya-auth
+    container_name: entradasya-auth
+    restart: unless-stopped
+    networks:
+      - intranet
+    environment:
+      PORT: "4001"
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+    healthcheck:
+      test: ["CMD", "/usr/bin/node", "-e", "fetch('http://127.0.0.1:4001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  events:
+    image: ${DOCKERHUB_USERNAME:-entradasya}/entradasya-events:develop
+    build:
+      context: ../entradasya-events
+    container_name: entradasya-events
+    restart: unless-stopped
+    networks:
+      - intranet
+    environment:
+      PORT: "4002"
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      RUST_LOG: ${RUST_LOG:-info}
+    healthcheck:
+      test: ["CMD", "/events", "--healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  payments:
+    image: ${DOCKERHUB_USERNAME:-entradasya}/entradasya-payments:develop
+    build:
+      context: ../entradasya-payments
+    container_name: entradasya-payments
+    restart: unless-stopped
+    networks:
+      - intranet
+    environment:
+      PORT: "4004"
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+    healthcheck:
+      test: ["CMD", "/payments", "--healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  notifications:
+    image: ${DOCKERHUB_USERNAME:-entradasya}/entradasya-notifications:develop
+    build:
+      context: ../entradasya-notifications
+    container_name: entradasya-notifications
+    restart: unless-stopped
+    networks:
+      - intranet
+    environment:
+      PORT: "4006"
+    healthcheck:
+      test: ["CMD", "/usr/bin/node", "-e", "fetch('http://127.0.0.1:4006/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  tickets:
+    image: ${DOCKERHUB_USERNAME:-entradasya}/entradasya-tickets:develop
+    build:
+      context: ../entradasya-tickets
+    container_name: entradasya-tickets
+    restart: unless-stopped
+    networks:
+      - intranet
+    depends_on:
+      events:
+        condition: service_healthy
+    environment:
+      PORT: "4005"
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      EVENTS_URL: http://events:4002
+      HTTP_TIMEOUT_MS: ${HTTP_TIMEOUT_MS:-2000}
+      RUST_LOG: ${RUST_LOG:-info}
+    healthcheck:
+      test: ["CMD", "/tickets", "--healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  checkin:
+    image: ${DOCKERHUB_USERNAME:-entradasya}/entradasya-checkin:develop
+    build:
+      context: ../entradasya-checkin
+    container_name: entradasya-checkin
+    restart: unless-stopped
+    networks:
+      - intranet
+    depends_on:
+      tickets:
+        condition: service_healthy
+    environment:
+      PORT: "4007"
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      TICKETS_URL: http://tickets:4005
+      HTTP_TIMEOUT_MS: ${HTTP_TIMEOUT_MS:-2000}
+      OPERATION_TIMEOUT_MS: ${OPERATION_TIMEOUT_MS:-6000}
+    healthcheck:
+      test: ["CMD", "/checkin", "--healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  orders:
+    image: ${DOCKERHUB_USERNAME:-entradasya}/entradasya-orders:develop
+    build:
+      context: ../entradasya-orders
+    container_name: entradasya-orders
+    restart: unless-stopped
+    networks:
+      - intranet
+    depends_on:
+      events:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+      tickets:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+    environment:
+      PORT: "4003"
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      EVENTS_URL: http://events:4002
+      PAYMENTS_URL: http://payments:4004
+      TICKETS_URL: http://tickets:4005
+      NOTIFICATIONS_URL: http://notifications:4006
+      HTTP_TIMEOUT_MS: ${HTTP_TIMEOUT_MS:-2000}
+      OPERATION_TIMEOUT_MS: ${OPERATION_TIMEOUT_MS:-6000}
+      RECOVERY_INTERVAL_MS: ${RECOVERY_INTERVAL_MS:-1000}
+    healthcheck:
+      test: ["CMD", "/orders", "--healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  web:
+    image: ${DOCKERHUB_USERNAME:-entradasya}/entradasya-frontend:develop
+    build:
+      context: ../entradasya-frontend
+      args:
+        VITE_API_URL: /api
+        VITE_USE_MOCKS: "false"
+        VITE_API_TIMEOUT_MS: "8000"
+    container_name: entradasya-frontend
+    restart: unless-stopped
+    networks:
+      - intranet
+    ports:
+      - "8080:8080"
+    depends_on:
+      auth:
+        condition: service_healthy
+      events:
+        condition: service_healthy
+      orders:
+        condition: service_healthy
+      tickets:
+        condition: service_healthy
+      checkin:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s

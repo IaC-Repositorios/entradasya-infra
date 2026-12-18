@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+password*
+*-report.json
+sbom-*.json
+.DS_Store
+Thumbs.db
